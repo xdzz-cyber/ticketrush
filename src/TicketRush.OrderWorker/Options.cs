@@ -6,6 +6,9 @@ public sealed class RabbitMqOptions
     public int Port { get; set; } = 5672;
     public string UserName { get; set; } = "guest";
     public string Password { get; set; } = "guest";
+
+    /// <summary>Скільки повідомлень воркер бере з черги й обробляє одночасно.</summary>
+    public ushort PrefetchCount { get; set; } = 32;
 }
 
 public sealed class SweeperOptions
