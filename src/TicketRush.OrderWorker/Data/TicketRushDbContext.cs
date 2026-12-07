@@ -30,7 +30,22 @@ public sealed class TicketRushDbContext(DbContextOptions<TicketRushDbContext> op
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // TODO(Астахов): налаштувати таблиці Events/Orders (імена за замовчуванням EF Core — з DbSet): унікальний індекс на Orders.ReservationId (основа ідемпотентності), FK Orders.EventId → Events.Id, обмеження довжини рядків — схема в PostgreSQL відповідає моделі, дубль ReservationId відхиляється БД.
-        base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<EventEntity>(e =>
+        {
+            // Id приходить із SeedData (той самий, що в Redis), а не генерується базою.
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Venue).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<OrderEntity>(e =>
+        {
+            // Основа ідемпотентності: RabbitMQ може доставити повідомлення повторно,
+            // але друге замовлення на ту саму бронь база не прийме.
+            e.HasIndex(x => x.ReservationId).IsUnique();
+            e.HasOne<EventEntity>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.UserId).HasMaxLength(64); // стільки ж пропускає Booking API
+            e.Property(x => x.Status).HasMaxLength(20);
+        });
     }
 }

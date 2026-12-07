@@ -20,6 +20,6 @@ builder.Services.AddHostedService<ExpiredHoldsSweeper>();
 
 var host = builder.Build();
 
-// TODO(Астахов): створити схему БД і залити події з TicketRush.Shared.SeedData (EnsureCreated або міграції EF Core, з повтором, поки PostgreSQL стартує) — після `docker compose up` таблиці Events (3 рядки) і Orders існують.
+await DatabaseInitializer.InitializeAsync(host.Services, host.Services.GetRequiredService<ILogger<Program>>());
 
 host.Run();
