@@ -11,4 +11,8 @@
     <ProjectReference Include="..\TicketRush.Shared\TicketRush.Shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Scripts\*.lua" />
+  </ItemGroup>
+
 </Project>

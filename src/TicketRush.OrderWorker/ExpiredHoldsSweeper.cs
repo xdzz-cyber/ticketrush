@@ -12,6 +12,7 @@ namespace TicketRush.OrderWorker;
 ///   STRING <see cref="RedisKeys.Stock"/> — залишок місць події.
 /// Booking API при підтвердженні робить ZREM цього ж member. Хто перший зробив ZREM — той і вирішив долю броні,
 /// тому місце повертається лише якщо ZREM у воркера повернув 1. Інакше бронь уже підтверджена — чіпати не можна.
+/// Уся ця логіка — в Scripts/release.lua.
 /// </summary>
 public sealed class ExpiredHoldsSweeper(
     IConnectionMultiplexer redis,
@@ -19,16 +20,58 @@ public sealed class ExpiredHoldsSweeper(
     TimeProvider time,
     ILogger<ExpiredHoldsSweeper> logger) : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    private static readonly string ReleaseScript = LoadScript("release.lua");
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _ = redis;
-        _ = options;
-        _ = time;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.Value.IntervalSeconds));
 
-        // TODO(Астахов): Lua-скрипт release.lua (embedded resource): ZRANGEBYSCORE holds:expiring -inf now LIMIT 0 BatchSize; для кожного member: якщо ZREM повернув 1 → INCR event:{eventId}:stock (eventId — частина member до ':'); повернути кількість звільнених — усе атомарно в одному скрипті, тест: Booking API запущений з Booking__HoldTtlSeconds=5 (змінна середовища в compose або перед dotnet run), бронь без confirm через ~10 c повертає +1 до available у GET /events/{id}, а confirm цієї броні після звільнення дає 410.
-        // TODO(Астахов): цикл кожні SweeperOptions.IntervalSeconds (PeriodicTimer) з логуванням кількості звільнених місць; помилки Redis логуються, цикл продовжується — воркер переживає рестарт Redis.
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                var released = await ReleaseExpiredAsync();
+                if (released > 0)
+                    logger.LogInformation("Released {Count} expired holds", released);
+            }
+            // Redis може бути тимчасово недоступний — спробуємо на наступному такті.
+            catch (Exception ex)
+            {
+                logger.LogWarning("Failed to release expired holds: {Message}", ex.Message);
+            }
+        }
+    }
 
-        logger.LogWarning("ExpiredHoldsSweeper is not implemented yet");
-        return Task.CompletedTask;
+    /// <summary>
+    /// Звільняє всі прострочені на цей момент броні порціями по BatchSize:
+    /// один виклик скрипта лишається коротким і надовго не блокує Redis для Booking API.
+    /// </summary>
+    private async Task<long> ReleaseExpiredAsync()
+    {
+        var db = redis.GetDatabase();
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        var batchSize = options.Value.BatchSize;
+
+        long total = 0, released;
+        do
+        {
+            released = (long)await db.ScriptEvaluateAsync(
+                ReleaseScript,
+                [RedisKeys.ExpiringHolds],
+                [now, batchSize]);
+            total += released;
+        }
+        while (released == batchSize);
+
+        return total;
+    }
+
+    private static string LoadScript(string fileName)
+    {
+        var assembly = typeof(ExpiredHoldsSweeper).Assembly;
+        var resource = assembly.GetManifestResourceNames().Single(n => n.EndsWith("." + fileName, StringComparison.Ordinal));
+        using var stream = assembly.GetManifestResourceStream(resource)!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 }
