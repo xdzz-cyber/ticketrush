@@ -3,8 +3,8 @@
 Розподілена система продажу квитків з піковим навантаженням (flash sale). Іспитовий проєкт:
 Габрук Богдан, Астахов Богдан. Архітектура і рішення — у [docs/architecture.md](docs/architecture.md).
 
-Матеріали до іспиту: [звіт](docs/report.pdf), [презентація](docs/presentation.pdf)
-і [нотатки доповідача](docs/presentation-notes.md) (хто розповідає кожен слайд).
+Матеріали до іспиту: [звіт](docs/report.pdf) і [презентація PowerPoint](docs/presentation.pptx)
+(у нотатках до кожного слайда — хто його розповідає).
 
 ## Структура
 
@@ -16,7 +16,7 @@ tests/                        тести Booking API на справжньому
 loadtests/                    сценарії k6: spike.js (Габрук), load.js і scaling.js (Астахов)
 nginx/, docker-compose.yml    інфраструктура — Астахов
 results/                      HTML-звіти k6
-docs/                         архітектура, звіт, презентація і нотатки доповідача
+docs/                         архітектура, звіт і презентація
 ```
 
 Відкриті задачі: `grep -rn "TODO(" .`
