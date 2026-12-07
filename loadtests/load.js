@@ -1,12 +1,71 @@
-// Load: робота під типовим навантаженням.
-// TODO(Астахов): сценарій constant-arrival-rate (або constant-vus) на кілька хвилин: суміш GET /events, POST /events/{id}/reservations і confirm; userId у форматі API (1–64 символи: літери, цифри, . _ @ -, напр. `vu-${__VU}-${__ITER}` як у spike.js, інакше 400) і новий Idempotency-Key на кожне бронювання; thresholds з CLAUDE.md (p95<300 мс, http_req_failed<1%) — `docker compose run --rm --service-ports k6 run /scripts/load.js` проходить thresholds при ≥ 500 запитів/с, HTML-звіт у results/.
-// TODO(Астахов): у setup() скинути подію через POST /admin/events/{id}/reset з capacity, більшою за кількість бронювань за тест (500 запитів/с × тривалість, напр. 1 000 000; див. spike.js) — інакше подія розпродається за ~100 с і далі тест міряє лише відповіді 409; у підсумку reservations_sold_out = 0.
+// Load: робота під типовим навантаженням кілька хвилин поспіль.
+// Кожна ітерація — один "покупець": інколи дивиться каталог, бронює місце, частина підтверджує.
+// Перевіряє: ≥ 500 бронювань/с, p95 бронювання, частку помилок.
+//
+// Параметри (env): BASE_URL, EVENT_ID=2, RATE=600, DURATION=3m, BROWSE_RATIO=0.3, CONFIRM_RATIO=0.3
+//
 // TODO(Астахов): внести результати load-тесту (RPS, p95, частка помилок) у таблицю "Результати" в README — рядки load заповнені з results/load.html.
 import http from 'k6/http';
-import { BASE_URL } from './lib/common.js';
+import { check } from 'k6';
+import { Counter } from 'k6/metrics';
+import { BASE_URL, resetEvent, reserve } from './lib/common.js';
 
-export const options = { vus: 1, iterations: 1 };
+const EVENT_ID = Number(__ENV.EVENT_ID || 2);
+const RATE = Number(__ENV.RATE || 600); // покупців (= бронювань) за секунду, із запасом над ціллю 500
+const DURATION = __ENV.DURATION || '3m';
+const BROWSE_RATIO = Number(__ENV.BROWSE_RATIO || 0.3);
+const CONFIRM_RATIO = Number(__ENV.CONFIRM_RATIO || 0.3);
+
+const reservationsOk = new Counter('reservations_ok');
+const reservationsSoldOut = new Counter('reservations_sold_out');
+const confirmationsOk = new Counter('confirmations_ok');
+
+export const options = {
+  scenarios: {
+    typical: {
+      executor: 'constant-arrival-rate',
+      rate: RATE,
+      timeUnit: '1s',
+      duration: DURATION,
+      preAllocatedVUs: 100,
+      maxVUs: 1000,
+    },
+  },
+  thresholds: {
+    'http_req_duration{name:reserve}': ['p(95)<300'],
+    http_req_failed: ['rate<0.01'],
+    reservations_ok: ['rate>=500'],
+    reservations_sold_out: ['count==0'], // інакше тест міряв би відповіді 409, а не бронювання
+    checks: ['rate>0.99'],
+  },
+};
+
+export function setup() {
+  // Місць більше, ніж буде бронювань за весь тест.
+  resetEvent(EVENT_ID, 1000000);
+}
 
 export default function () {
-  http.get(`${BASE_URL}/events`);
+  if (Math.random() < BROWSE_RATIO) {
+    const list = http.get(`${BASE_URL}/events`, { tags: { name: 'events' } });
+    check(list, { 'events: 200': (r) => r.status === 200 });
+  }
+
+  const res = reserve(EVENT_ID);
+  if (res.status === 409) {
+    reservationsSoldOut.add(1);
+  }
+  if (!check(res, { 'reserve: 201': (r) => r.status === 201 })) {
+    return;
+  }
+  reservationsOk.add(1);
+
+  if (Math.random() < CONFIRM_RATIO) {
+    const confirm = http.post(`${BASE_URL}/reservations/${res.json('reservationId')}/confirm`, null, {
+      tags: { name: 'confirm' },
+    });
+    if (check(confirm, { 'confirm: 202': (r) => r.status === 202 })) {
+      confirmationsOk.add(1);
+    }
+  }
 }

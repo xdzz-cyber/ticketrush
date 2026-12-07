@@ -100,20 +100,30 @@ docker compose run --rm --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/spik
 Thresholds: p95 бронювання < 300 мс, помилки < 1%, `reservations_ok <= SEATS` (немає oversell);
 у teardown перевіряється, що `available >= 0`, і друкується `capacity / available / sold`.
 
-**Load** — Астахов:
+**Load** — Астахов (3 інстанси, 3 хвилини):
 
 ```powershell
-docker compose run --rm --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/load.html k6 run /scripts/load.js
-```
-
-**Scaling (1 vs 3 інстанси)** — Астахов:
-
-```powershell
-docker compose up -d --scale booking-api=1
-docker compose run --rm --no-deps --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-1.html k6 run /scripts/scaling.js
 docker compose up -d --scale booking-api=3
-docker compose run --rm --no-deps --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-3.html k6 run /scripts/scaling.js
+docker compose run --rm --no-deps --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/load.html k6 run /scripts/load.js
 ```
+
+Параметри: `-e RATE=600 -e DURATION=3m -e BROWSE_RATIO=0.3 -e CONFIRM_RATIO=0.3 -e EVENT_ID=2`.
+Thresholds: p95 бронювання < 300 мс, помилки < 1%, ≥ 500 успішних бронювань/с, жодної відповіді «місць немає».
+
+**Scaling (1 vs 3 інстанси)** — Астахов. Перед кожним запуском дані очищуються, щоб умови були однаковими:
+
+```powershell
+docker compose down -v
+docker compose up -d --scale booking-api=1
+docker compose run --rm --no-deps --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-1.html k6 run -e INSTANCES=1 /scripts/scaling.js
+
+docker compose down -v
+docker compose up -d --scale booking-api=3
+docker compose run --rm --no-deps --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-3.html k6 run -e INSTANCES=3 /scripts/scaling.js
+```
+
+200 віртуальних користувачів бронюють без пауз (20 с прогрів + 60 с вимірювання). Наприкінці друкуються
+бронювання/с, p95 і розподіл запитів між інстансами.
 
 `--no-deps` обов'язковий: без нього `docker compose run` повертає `booking-api` до одного інстансу.
 
