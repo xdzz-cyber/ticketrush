@@ -43,6 +43,10 @@ docker compose up -d --build
 docker compose up -d --scale booking-api=3
 ```
 
+Перезапускати Nginx не потрібно: він перечитує адреси інстансів із DNS Docker (`resolver` + `server ... resolve`
+у `nginx/nginx.conf`), тому нові інстанси отримують запити за кілька секунд. Кожен інстанс обмежений
+0.5 CPU і 256 МБ (`docker-compose.yml`), щоб порівняння 1 vs 3 було чесним на одній машині.
+
 Зупинка з видаленням даних: `docker compose down -v`.
 
 ### Локальний запуск сервісу без Docker (для розробки)
@@ -106,10 +110,12 @@ docker compose run --rm --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/load
 
 ```powershell
 docker compose up -d --scale booking-api=1
-docker compose run --rm --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-1.html k6 run /scripts/scaling.js
+docker compose run --rm --no-deps --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-1.html k6 run /scripts/scaling.js
 docker compose up -d --scale booking-api=3
-docker compose run --rm --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-3.html k6 run /scripts/scaling.js
+docker compose run --rm --no-deps --service-ports -e K6_WEB_DASHBOARD_EXPORT=/results/scaling-3.html k6 run /scripts/scaling.js
 ```
+
+`--no-deps` обов'язковий: без нього `docker compose run` повертає `booking-api` до одного інстансу.
 
 ## Результати
 
