@@ -3,8 +3,6 @@
 // Перевіряє: ≥ 500 бронювань/с, p95 бронювання, частку помилок.
 //
 // Параметри (env): BASE_URL, EVENT_ID=2, RATE=600, DURATION=3m, BROWSE_RATIO=0.3, CONFIRM_RATIO=0.3
-//
-// TODO(Астахов): внести результати load-тесту (RPS, p95, частка помилок) у таблицю "Результати" в README — рядки load заповнені з results/load.html.
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter } from 'k6/metrics';
